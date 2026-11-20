@@ -56,6 +56,25 @@ class AuthProvider extends ChangeNotifier {
     }
   }
 
+  /// Login cepat dengan Akun Google Dummy untuk kemudahan demonstrasi & evaluasi
+  Future<void> loginWithDummyGoogle({
+    String name = 'Ahmad Fathoni (Demo Google User)',
+    String email = 'ahmad.fathoni@itbs.ac.id',
+    String? photoUrl,
+  }) async {
+    _isLoading = true;
+    notifyListeners();
+
+    await Future.delayed(const Duration(milliseconds: 300));
+    _isLoggedIn = true;
+    _displayName = name;
+    _email = email;
+    _photoUrl = photoUrl;
+    _lastSyncMessage = 'Terhubung dengan akun demo ITBS';
+    _isLoading = false;
+    notifyListeners();
+  }
+
   Future<void> signOut() async {
     _isLoading = true;
     notifyListeners();

@@ -4,6 +4,7 @@ import '../../../core/constants/app_translations.dart';
 import '../../../core/theme/app_theme.dart';
 import '../providers/settings_provider.dart';
 import '../../auth/providers/auth_provider.dart';
+import '../../auth/widgets/login_form_bottom_sheet.dart';
 import '../../prayer_times/providers/prayer_provider.dart';
 
 class SettingsScreen extends StatelessWidget {
@@ -100,6 +101,18 @@ class SettingsScreen extends StatelessWidget {
     );
   }
 
+  void _showLoginBottomSheet(BuildContext context, String lang) {
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Theme.of(context).cardColor,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (ctx) => LoginFormBottomSheet(languageCode: lang),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final settingsProvider = Provider.of<SettingsProvider>(context);
@@ -132,12 +145,18 @@ class SettingsScreen extends StatelessWidget {
                       children: [
                         CircleAvatar(
                           radius: 28,
-                          backgroundColor: Colors.teal.shade50,
+                          backgroundColor: authProvider.isLoggedIn
+                              ? Colors.teal.shade50
+                              : Colors.grey.withValues(alpha: 0.15),
                           backgroundImage: authProvider.photoUrl != null
                               ? NetworkImage(authProvider.photoUrl!)
                               : null,
                           child: authProvider.photoUrl == null
-                              ? const Icon(Icons.person, size: 36, color: AppColors.primary)
+                              ? Icon(
+                                  authProvider.isLoggedIn ? Icons.person : Icons.account_circle,
+                                  size: 36,
+                                  color: authProvider.isLoggedIn ? AppColors.primary : Colors.grey,
+                                )
                               : null,
                         ),
                         const SizedBox(width: 14),
@@ -173,7 +192,7 @@ class SettingsScreen extends StatelessWidget {
                           ElevatedButton(
                             onPressed: authProvider.isLoading
                                 ? null
-                                : () => authProvider.signInWithGoogle(),
+                                : () => _showLoginBottomSheet(context, lang),
                             style: ElevatedButton.styleFrom(
                               backgroundColor: AppColors.primary,
                               foregroundColor: Colors.white,

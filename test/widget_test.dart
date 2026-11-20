@@ -6,6 +6,7 @@ import 'package:counter_project/features/splash/screens/splash_screen.dart';
 import 'package:counter_project/features/counter/screens/counter_screen.dart';
 import 'package:counter_project/features/calendar/screens/calendar_screen.dart';
 import 'package:counter_project/features/compass/screens/qibla_screen.dart';
+import 'package:counter_project/pages/doa_page.dart';
 
 void main() {
   testWidgets('Verifikasi Splash Screen 3 Detik dan Transisi ke Navigasi Utama', (WidgetTester tester) async {
@@ -143,7 +144,7 @@ void main() {
     expect(find.text('Arahkan Kiblat dengan Kamera'), findsOneWidget);
   });
 
-  testWidgets('Verifikasi Tab Pengaturan & Status Login Google', (WidgetTester tester) async {
+  testWidgets('Verifikasi Tab Pengaturan & Status Login Google via Form Login', (WidgetTester tester) async {
     await tester.pumpWidget(const MyApp(initialHome: MainNavigationScreen()));
     await tester.pumpAndSettle();
 
@@ -155,5 +156,78 @@ void main() {
     expect(find.text('Tampilan'), findsOneWidget);
     expect(find.text('Bahasa'), findsOneWidget);
     expect(find.text('Efek Getar (Vibration)'), findsOneWidget);
+
+    // Tap tombol Login untuk memunculkan Modal Bottom Sheet Form Login
+    await tester.tap(find.text('Login'));
+    await tester.pumpAndSettle();
+
+    // Pastikan form bottom sheet login muncul dengan input email & password
+    expect(find.text('Form Login Akun'), findsOneWidget);
+    expect(find.text('Alamat Email *'), findsOneWidget);
+    expect(find.text('Kata Sandi (Password) *'), findsOneWidget);
+    expect(find.text('Masuk'), findsOneWidget);
+
+    // Uji coba tombol "Isi Otomatis" kredensial demo
+    await tester.tap(find.text('Isi Otomatis'));
+    await tester.pumpAndSettle();
+
+    // Tap tombol Masuk
+    await tester.tap(find.text('Masuk'));
+    await tester.pumpAndSettle();
+
+    // Verifikasi profil pengguna sekarang terhubung dan menampilkan tombol Sinkronkan
+    expect(find.text('Ahmad Fathoni (Demo Google User)'), findsOneWidget);
+    expect(find.text('ahmad.fathoni@itbs.ac.id'), findsOneWidget);
+    expect(find.text('Sinkronkan ke Google Calendar'), findsOneWidget);
+
+    // Verifikasi fitur Logout
+    await tester.tap(find.byIcon(Icons.logout));
+    await tester.pumpAndSettle();
+
+    // Kembali ke status belum login
+    expect(find.text('Masuk ke Akunmu'), findsOneWidget);
+  });
+
+  testWidgets('Verifikasi Pertemuan 8: Halaman ListView Dinamis Doa & Dzikir', (WidgetTester tester) async {
+    await tester.pumpWidget(const MaterialApp(home: DoaPage()));
+    await tester.pumpAndSettle();
+
+    // 1. Verifikasi judul halaman dan data awal
+    expect(find.textContaining('Kumpulan Doa & Dzikir'), findsOneWidget);
+    expect(find.text('Doa Sebelum Tidur'), findsOneWidget);
+    expect(find.text('Doa Sebelum Makan'), findsOneWidget);
+
+    // 2. Uji filter pencarian
+    await tester.enterText(find.byType(TextField), 'Makan');
+    await tester.pumpAndSettle();
+    expect(find.text('Doa Sebelum Makan'), findsOneWidget);
+    expect(find.text('Doa Sesudah Makan'), findsOneWidget);
+    expect(find.text('Doa Sebelum Tidur'), findsNothing);
+
+    // 3. Uji Empty State saat pencarian tidak cocok
+    await tester.enterText(find.byType(TextField), 'xyzTidakAda');
+    await tester.pumpAndSettle();
+    expect(find.text('Doa tidak ditemukan'), findsOneWidget);
+
+    // Reset pencarian
+    await tester.enterText(find.byType(TextField), '');
+    await tester.pumpAndSettle();
+    expect(find.text('Doa Sebelum Tidur'), findsOneWidget);
+
+    // 4. Uji toggle favorit
+    final favButton = find.byIcon(Icons.favorite).first;
+    await tester.tap(favButton);
+    await tester.pumpAndSettle();
+
+    // 5. Uji tambah doa via FloatingActionButton (FAB)
+    await tester.tap(find.byType(FloatingActionButton));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Doa Memohon Ilmu Berkah'), findsOneWidget);
+
+    // 6. Uji hapus item doa
+    final deleteButton = find.byIcon(Icons.delete_outline).first;
+    await tester.tap(deleteButton);
+    await tester.pumpAndSettle();
+    expect(find.byType(SnackBar), findsOneWidget);
   });
 }
