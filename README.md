@@ -55,9 +55,9 @@
 
 ---
 
-## 📖 Pertemuan 8 — Halaman ListView Dinamis (Kumpulan Doa & Dzikir)
+## Pertemuan 8 — Halaman ListView Dinamis
 
-- Fitur dinamis: pencarian real-time (case-insensitive), tambah data baru via FloatingActionButton (FAB), hapus item berdasarkan ID dengan konfirmasi SnackBar, toggle status favorit, dan penanganan Empty State.
+- Fitur dinamis: pencarian real-time (case-insensitive), filter chip (`Semua`, `Favorit Saya`, `Harian`, `Ibadah`, `Dzikir`), manajemen 2 role (`User` & `Admin`), tambah/edit data doa (khusus `Admin`), hapus item berdasarkan ID dengan konfirmasi `SnackBar`, toggle status favorit (persisten via `shared_preferences`), serta notifikasi status bar waktu sholat & agenda hari ini.
 - Arsitektur modular memisahkan Model (`lib/models/doa.dart`), Data Dummy (`lib/data/dummy_doa.dart`), dan Halaman Dinamis (`lib/pages/doa_page.dart`).
 - Mengatasi 4 jebakan tata letak scroll Flutter:
   1. **Solusi Jebakan #1**: Membungkus `ListView.builder` dalam `Expanded` di dalam `Column`.

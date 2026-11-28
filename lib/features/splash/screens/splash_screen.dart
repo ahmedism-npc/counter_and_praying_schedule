@@ -105,13 +105,16 @@ class _SplashScreenState extends State<SplashScreen>
   }
 
   Future<void> _preloadDataAndNavigate() async {
-    // Jalankan background preload data (Jadwal Sholat & Lokasi)
-    try {
-      final prayerProvider = Provider.of<PrayerProvider>(context, listen: false);
-      if (prayerProvider.prayerTime == null) {
-        prayerProvider.refresh();
-      }
-    } catch (_) {}
+    // Jalankan background preload data (Jadwal Sholat & Lokasi) setelah frame pertama selesai
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      try {
+        final prayerProvider = Provider.of<PrayerProvider>(context, listen: false);
+        if (prayerProvider.prayerTime == null) {
+          prayerProvider.refresh();
+        }
+      } catch (_) {}
+    });
 
     // Transisi mulus ke MainNavigationScreen setelah 3 detik
     _navigateTimer = Timer(const Duration(milliseconds: 3000), () {

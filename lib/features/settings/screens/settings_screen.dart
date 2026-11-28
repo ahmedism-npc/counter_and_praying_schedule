@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../../core/constants/app_translations.dart';
+import '../../../core/services/prayer_notification_service.dart';
 import '../../../core/theme/app_theme.dart';
 import '../providers/settings_provider.dart';
 import '../../auth/providers/auth_provider.dart';
 import '../../auth/widgets/login_form_bottom_sheet.dart';
+import '../../calendar/providers/calendar_provider.dart';
 import '../../prayer_times/providers/prayer_provider.dart';
 
 class SettingsScreen extends StatelessWidget {
@@ -72,6 +74,37 @@ class SettingsScreen extends StatelessWidget {
               isSelected: provider.languageCode == 'en',
               onTap: () {
                 provider.setLanguage('en');
+                Navigator.pop(ctx);
+              },
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  void _showRoleDialog(BuildContext context, SettingsProvider provider) {
+    final lang = provider.languageCode;
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(lang == 'en' ? 'Select User Mode' : 'Pilih Mode Pengguna'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            _buildDialogOption(
+              title: lang == 'en' ? 'User (Regular)' : 'User (Pengguna Biasa)',
+              isSelected: provider.userRole == UserRole.user,
+              onTap: () {
+                provider.setUserRole(UserRole.user);
+                Navigator.pop(ctx);
+              },
+            ),
+            _buildDialogOption(
+              title: lang == 'en' ? 'Admin (Manage Master Doa)' : 'Admin (Kelola Master Doa)',
+              isSelected: provider.userRole == UserRole.admin,
+              onTap: () {
+                provider.setUserRole(UserRole.admin);
                 Navigator.pop(ctx);
               },
             ),
@@ -311,6 +344,14 @@ class SettingsScreen extends StatelessWidget {
               activeThumbColor: AppColors.primary,
               onChanged: (val) => settingsProvider.setVibrationEnabled(val),
             ),
+            _buildSettingsTile(
+              icon: settingsProvider.isAdmin ? Icons.admin_panel_settings : Icons.person_outline,
+              title: lang == 'en' ? 'User Mode: User / Admin' : 'Mode Pengguna: User / Admin',
+              subtitle: settingsProvider.isAdmin
+                  ? (lang == 'en' ? 'Admin (Can add, edit & delete Doa)' : 'Admin (Kelola master doa)')
+                  : (lang == 'en' ? 'User (Search & Favorite Doa)' : 'User (Cari & favoritkan doa)'),
+              onTap: () => _showRoleDialog(context, settingsProvider),
+            ),
 
             const Divider(height: 28),
 
@@ -330,18 +371,68 @@ class SettingsScreen extends StatelessWidget {
                 );
               },
             ),
-            _buildSettingsTile(
-              icon: Icons.notifications_active_outlined,
-              title: lang == 'en' ? 'Prayer Time Notifications' : 'Notifikasi Waktu Shalat',
-              subtitle: lang == 'en' ? 'Adhan reminder & audio alarm' : 'Pengingat adzan & suara waktu sholat',
-              onTap: () {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  SnackBar(
-                    content: Text(lang == 'en'
-                        ? 'Prayer notification active.'
-                        : 'Notifikasi sholat diaktifkan.'),
-                  ),
-                );
+            SwitchListTile(
+              secondary: const Icon(Icons.notifications_active_outlined, color: AppColors.primary),
+              title: Text(
+                lang == 'en'
+                    ? 'Prayer Time Status Bar Notification'
+                    : 'Notifikasi Status Bar Waktu Sholat',
+              ),
+              subtitle: Text(
+                lang == 'en'
+                    ? 'Ongoing next prayer & today\'s agenda in status bar'
+                    : 'Tampilkan waktu sholat berikutnya & agenda hari ini secara persisten',
+              ),
+              value: settingsProvider.isPrayerNotificationEnabled,
+              activeThumbColor: AppColors.primary,
+              onChanged: (val) async {
+                final calendarProvider = Provider.of<CalendarProvider>(context, listen: false);
+                if (val) {
+                  final granted = await PrayerNotificationService.instance.requestPermission();
+                  if (!granted && context.mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(
+                        content: Text(
+                          lang == 'en'
+                              ? 'Notification permission denied.'
+                              : 'Izin notifikasi ditolak oleh sistem.',
+                        ),
+                      ),
+                    );
+                    return;
+                  }
+                  await settingsProvider.setPrayerNotificationEnabled(true);
+                  await PrayerNotificationService.instance.startOngoingNotification(
+                    prayerProvider: prayerProvider,
+                    calendarProvider: calendarProvider,
+                  );
+                  if (context.mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(
+                        content: Text(
+                          lang == 'en'
+                              ? 'Persistent prayer notification enabled.'
+                              : 'Notifikasi status bar waktu sholat diaktifkan.',
+                        ),
+                        backgroundColor: AppColors.primary,
+                      ),
+                    );
+                  }
+                } else {
+                  await settingsProvider.setPrayerNotificationEnabled(false);
+                  await PrayerNotificationService.instance.stopOngoingNotification();
+                  if (context.mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(
+                        content: Text(
+                          lang == 'en'
+                              ? 'Persistent prayer notification disabled.'
+                              : 'Notifikasi status bar waktu sholat dimatikan.',
+                        ),
+                      ),
+                    );
+                  }
+                }
               },
             ),
             _buildSettingsTile(

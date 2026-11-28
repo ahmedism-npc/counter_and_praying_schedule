@@ -1,9 +1,14 @@
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+import '../core/services/prayer_notification_service.dart';
 import '../core/theme/app_theme.dart';
+import '../features/calendar/providers/calendar_provider.dart';
+import '../features/prayer_times/providers/prayer_provider.dart';
 import '../features/prayer_times/screens/prayer_screen.dart';
 import '../features/counter/screens/counter_screen.dart';
 import '../features/calendar/screens/calendar_screen.dart';
 import '../features/compass/screens/qibla_screen.dart';
+import '../features/settings/providers/settings_provider.dart';
 import '../features/settings/screens/settings_screen.dart';
 
 class MainNavigationScreen extends StatefulWidget {
@@ -15,6 +20,23 @@ class MainNavigationScreen extends StatefulWidget {
 
 class _MainNavigationScreenState extends State<MainNavigationScreen> {
   int _currentIndex = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final settings = Provider.of<SettingsProvider>(context, listen: false);
+      if (settings.isPrayerNotificationEnabled) {
+        final prayerProvider = Provider.of<PrayerProvider>(context, listen: false);
+        final calendarProvider = Provider.of<CalendarProvider>(context, listen: false);
+        PrayerNotificationService.instance.startOngoingNotification(
+          prayerProvider: prayerProvider,
+          calendarProvider: calendarProvider,
+        );
+      }
+    });
+  }
 
   @override
   Widget build(BuildContext context) {

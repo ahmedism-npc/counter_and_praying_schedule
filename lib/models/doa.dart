@@ -1,9 +1,9 @@
 class Doa {
   final String id;
-  final String nama;
-  final String arab;
-  final String arti;
-  final String kategori;
+  String nama;
+  String arab;
+  String arti;
+  String kategori;
   bool isFavorit;
 
   Doa({
