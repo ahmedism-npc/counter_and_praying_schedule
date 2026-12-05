@@ -119,16 +119,15 @@ class _CalendarScreenState extends State<CalendarScreen> {
     final authProvider = Provider.of<AuthProvider>(context, listen: false);
     final calendarProvider = Provider.of<CalendarProvider>(context, listen: false);
 
-    final count = await calendarProvider.importFromGoogleCalendar(authProvider);
+    if (calendarProvider.isLoading || authProvider.isLoading) return;
+    if (!authProvider.isLoggedIn) await authProvider.signInWithGoogle();
+    if (!context.mounted) return;
+    await calendarProvider.importFromGoogleCalendar();
 
     if (!context.mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
-        content: Text(
-          count > 0
-              ? 'Berhasil mengimpor $count agenda dari Google Calendar!'
-              : 'Semua agenda Google Calendar sudah tersinkronisasi.',
-        ),
+        content: Text(calendarProvider.statusMessage),
         backgroundColor: AppColors.primary,
         duration: const Duration(seconds: 3),
       ),

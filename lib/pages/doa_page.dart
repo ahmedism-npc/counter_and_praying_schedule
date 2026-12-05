@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../core/theme/app_theme.dart';
 import '../data/dummy_doa.dart';
+import '../features/auth/providers/auth_provider.dart';
 import '../features/settings/providers/settings_provider.dart';
 import '../models/doa.dart';
 
@@ -66,6 +67,7 @@ class _DoaPageState extends State<DoaPage> {
 
   // Form Modal/Dialog untuk Tambah atau Edit Doa (Khusus Role Admin)
   Future<void> _showDoaFormDialog({Doa? existingDoa}) async {
+    if (!context.read<AuthProvider>().isAdmin) return;
     final isEdit = existingDoa != null;
     final formData = await showDialog<Map<String, String>>(
       context: context,
@@ -75,7 +77,7 @@ class _DoaPageState extends State<DoaPage> {
       ),
     );
 
-    if (formData != null && mounted) {
+    if (formData != null && mounted && context.read<AuthProvider>().isAdmin) {
       final nama = formData['nama']!;
       final kategori = formData['kategori']!;
       final arab = formData['arab']!;
@@ -117,6 +119,7 @@ class _DoaPageState extends State<DoaPage> {
   }
 
   void _hapusDoa(Doa item) {
+    if (!context.read<AuthProvider>().isAdmin) return;
     setState(() {
       // Hapus berdasarkan ID, BUKAN index hasil filter (Solusi Jebakan #3)
       _daftarDoa.removeWhere((p) => p.id == item.id);
@@ -174,9 +177,8 @@ class _DoaPageState extends State<DoaPage> {
     );
   }
 
-  Widget _kartuItem(Doa item, SettingsProvider settings) {
+  Widget _kartuItem(Doa item, SettingsProvider settings, bool isAdmin) {
     final isFav = settings.isDoaFavorit(item.id);
-    final isAdmin = settings.isAdmin;
 
     return Card(
       key: ValueKey(item.id), // Solusi Jebakan #3
@@ -235,7 +237,7 @@ class _DoaPageState extends State<DoaPage> {
     );
   }
 
-  Widget _bangunDaftar(List<Doa> items, SettingsProvider settings) {
+  Widget _bangunDaftar(List<Doa> items, SettingsProvider settings, bool isAdmin) {
     if (items.isEmpty) {
       return const Center(
         child: Column(
@@ -252,7 +254,7 @@ class _DoaPageState extends State<DoaPage> {
     return ListView.builder(
       padding: const EdgeInsets.only(bottom: 80), // Ruang agar item terakhir tidak tertutup FAB
       itemCount: items.length,
-      itemBuilder: (context, index) => _kartuItem(items[index], settings),
+      itemBuilder: (context, index) => _kartuItem(items[index], settings, isAdmin),
     );
   }
 
@@ -260,7 +262,8 @@ class _DoaPageState extends State<DoaPage> {
   Widget build(BuildContext context) {
     final settings = Provider.of<SettingsProvider>(context);
     final items = _getFilteredItems(settings);
-    final isAdmin = settings.isAdmin;
+    final auth = context.watch<AuthProvider>();
+    final isAdmin = auth.isAdmin;
 
     return Scaffold(
       appBar: AppBar(
@@ -269,31 +272,17 @@ class _DoaPageState extends State<DoaPage> {
         actions: [
           Padding(
             padding: const EdgeInsets.only(right: 8),
-            child: ActionChip(
+            child: Chip(
               avatar: Icon(
                 isAdmin ? Icons.admin_panel_settings : Icons.person,
                 size: 16,
                 color: isAdmin ? Colors.amber.shade900 : AppColors.primary,
               ),
               label: Text(
-                isAdmin ? 'Admin' : 'User',
+                auth.isLoggedIn ? auth.roleLabel : 'Tamu',
                 style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
               ),
               backgroundColor: isAdmin ? Colors.amber.shade100 : Colors.teal.shade50,
-              tooltip: 'Ganti Mode Role (User / Admin)',
-              onPressed: () {
-                settings.toggleUserRole();
-                ScaffoldMessenger.of(context).showSnackBar(
-                  SnackBar(
-                    content: Text(
-                      settings.isAdmin
-                          ? 'Beralih ke Mode Admin'
-                          : 'Beralih ke Mode User',
-                    ),
-                    duration: const Duration(seconds: 1),
-                  ),
-                );
-              },
             ),
           ),
         ],
@@ -378,7 +367,7 @@ class _DoaPageState extends State<DoaPage> {
 
           // Daftar ListView Dinamis (Solusi Jebakan #1: dibungkus Expanded)
           Expanded(
-            child: _bangunDaftar(items, settings),
+            child: _bangunDaftar(items, settings, isAdmin),
           ),
         ],
       ),

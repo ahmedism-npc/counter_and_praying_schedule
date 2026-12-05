@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:counter_project/main.dart';
+import 'package:counter_project/features/auth/providers/auth_provider.dart';
 import 'package:counter_project/features/settings/providers/settings_provider.dart';
 import 'package:counter_project/screens/main_navigation_screen.dart';
 import 'package:counter_project/features/splash/screens/splash_screen.dart';
@@ -40,7 +41,7 @@ void main() {
     expect(find.text('Tasbih'), findsOneWidget);
     expect(find.text('Kalender'), findsOneWidget);
     expect(find.text('Kiblat'), findsOneWidget);
-    expect(find.text('Pengaturan'), findsOneWidget);
+    expect(find.text('Profil'), findsOneWidget);
     expect(find.text('Kumpulan Doa & Dzikir'), findsOneWidget);
   });
 
@@ -167,22 +168,23 @@ void main() {
     expect(find.text('Arahkan Kiblat dengan Kamera'), findsOneWidget);
   });
 
-  testWidgets('Verifikasi Tab Pengaturan & Status Login Google via Form Login', (WidgetTester tester) async {
+  testWidgets('Verifikasi login demo User dan Admin melalui Profil', (WidgetTester tester) async {
     await tester.pumpWidget(const MyApp(initialHome: MainNavigationScreen()));
     await tester.pump(const Duration(milliseconds: 300));
 
-    // Pindah ke Tab 5 (Pengaturan)
-    await tester.tap(find.text('Pengaturan'));
+    // Pindah ke Tab 5 (Profil)
+    await tester.tap(find.text('Profil'));
     await tester.pump(const Duration(milliseconds: 500));
 
     expect(find.text('Masuk ke Akunmu'), findsOneWidget);
     expect(find.text('Tampilan'), findsOneWidget);
     expect(find.text('Bahasa'), findsOneWidget);
     expect(find.text('Efek Getar (Vibration)'), findsOneWidget);
-    expect(find.text('Mode Pengguna: User / Admin'), findsOneWidget);
+    expect(find.text('Mode Pengguna: User / Admin'), findsNothing);
 
     // Tap tombol Login untuk memunculkan Modal Bottom Sheet Form Login
     await tester.tap(find.text('Login'));
+    await tester.pump();
     await tester.pump(const Duration(milliseconds: 500));
 
     // Pastikan form bottom sheet login muncul dengan input email & password
@@ -191,33 +193,42 @@ void main() {
     expect(find.text('Kata Sandi (Password) *'), findsOneWidget);
     expect(find.text('Masuk'), findsOneWidget);
 
-    // Uji coba tombol "Isi Otomatis" kredensial demo
-    await tester.ensureVisible(find.text('Isi Otomatis'));
-    await tester.pump(const Duration(milliseconds: 200));
-    await tester.tap(find.text('Isi Otomatis'));
-    await tester.pump(const Duration(milliseconds: 300));
+    final userAutofill = find.widgetWithText(ListTile, 'User');
+    final adminAutofill = find.widgetWithText(ListTile, 'Admin');
+    expect(userAutofill, findsOneWidget);
+    expect(adminAutofill, findsOneWidget);
 
-    // Tap tombol Masuk
+    final userFillButton = find.descendant(of: userAutofill, matching: find.text('Isi Otomatis'));
+    await tester.ensureVisible(userFillButton);
+    await tester.tap(userFillButton);
+    await tester.pump();
     await tester.ensureVisible(find.text('Masuk'));
-    await tester.pump(const Duration(milliseconds: 200));
     await tester.tap(find.text('Masuk'));
-    await tester.pump(const Duration(milliseconds: 600));
-    await tester.pump(const Duration(milliseconds: 600));
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(find.text('Mahasiswa ITBS'), findsOneWidget);
+    expect(find.text('Sinkronkan ke Google Calendar'), findsNothing);
 
-    // Verifikasi profil pengguna sekarang terhubung dan menampilkan tombol Sinkronkan
-    expect(find.text('Ahmad Fathoni (Demo Google User)'), findsOneWidget);
-    expect(find.text('ahmad.fathoni@itbs.ac.id'), findsWidgets);
-    expect(find.text('Sinkronkan ke Google Calendar'), findsOneWidget);
-
-    // Verifikasi fitur Logout
     await tester.tap(find.byIcon(Icons.logout));
-    for (int i = 0; i < 6; i++) {
-      await tester.pump(const Duration(milliseconds: 300));
-    }
-
-    // Kembali ke status belum login
+    await tester.pump();
     expect(find.text('Masuk ke Akunmu'), findsOneWidget);
+    await tester.tap(find.text('Login'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    final adminFillButton = find.descendant(of: adminAutofill, matching: find.text('Isi Otomatis'));
+    await tester.ensureVisible(adminFillButton);
+    await tester.tap(adminFillButton);
+    await tester.pump();
+    await tester.ensureVisible(find.text('Masuk'));
+    await tester.tap(find.text('Masuk'));
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(find.text('Ahmad Fathoni'), findsOneWidget);
+    expect(find.text('Admin'), findsOneWidget);
 
+    await tester.tap(find.byIcon(Icons.logout));
+    await tester.pump();
+    expect(find.text('Masuk ke Akunmu'), findsOneWidget);
     // Scroll ke bawah untuk memverifikasi toggle Notifikasi Status Bar Waktu Sholat
     await tester.scrollUntilVisible(
       find.text('Notifikasi Status Bar Waktu Sholat'),
@@ -228,9 +239,15 @@ void main() {
   });
 
   testWidgets('Verifikasi Pertemuan 8: Halaman ListView Dinamis Doa & Dzikir (Role User & Admin)', (WidgetTester tester) async {
+    final auth = AuthProvider();
+    addTearDown(auth.dispose);
+    SharedPreferences.setMockInitialValues({'settings_user_role': 1});
     await tester.pumpWidget(
-      ChangeNotifierProvider(
-        create: (_) => SettingsProvider(),
+      MultiProvider(
+        providers: [
+          ChangeNotifierProvider(create: (_) => SettingsProvider()),
+          ChangeNotifierProvider.value(value: auth),
+        ],
         child: const MaterialApp(home: DoaPage()),
       ),
     );
@@ -275,8 +292,15 @@ void main() {
     await tester.tap(favButton);
     await tester.pumpAndSettle();
 
-    // 6. Beralih ke Mode Admin via Role Switcher di AppBar
-    await tester.tap(find.text('User'));
+    expect(find.text('Tamu'), findsOneWidget);
+    expect(auth.signInWithDemoAccount('mahasiswa@itbs.ac.id', '123456'), isTrue);
+    await tester.pumpAndSettle();
+    expect(find.text('User'), findsOneWidget);
+    expect(find.byType(FloatingActionButton), findsNothing);
+
+    await auth.signOut();
+    expect(auth.signInWithDemoAccount('ahmad.fathoni@itbs.ac.id', 'wrong'), isFalse);
+    expect(auth.signInWithDemoAccount('ahmad.fathoni@itbs.ac.id', '123456'), isTrue);
     await tester.pumpAndSettle();
     expect(find.text('Mode Admin Aktif — Kelola Master Doa'), findsOneWidget);
     expect(find.byType(FloatingActionButton), findsOneWidget);
@@ -302,5 +326,12 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(SnackBar), findsWidgets);
     expect(find.text('Doa Belajar'), findsNothing);
+
+    await auth.signOut();
+    await tester.pumpAndSettle();
+    expect(find.text('Tamu'), findsOneWidget);
+    expect(find.byType(FloatingActionButton), findsNothing);
+    expect(find.byIcon(Icons.edit_outlined), findsNothing);
+    expect(find.byIcon(Icons.delete_outline), findsNothing);
   });
 }

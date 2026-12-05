@@ -106,6 +106,12 @@ class _AddAgendaBottomSheetState extends State<AddAgendaBottomSheet> {
         ? '${end.hour.toString().padLeft(2, '0')}:${end.minute.toString().padLeft(2, '0')}'
         : null;
 
+    if (endStr != null && endStr.compareTo(startStr) <= 0) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Waktu selesai harus setelah waktu mulai.')),
+      );
+      return;
+    }
     final newAgenda = CalendarAgenda(
       id: 'agenda_${DateTime.now().millisecondsSinceEpoch}',
       title: title,

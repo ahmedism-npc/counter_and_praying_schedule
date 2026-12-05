@@ -44,9 +44,10 @@
 - **Jarum Emas Ka'bah**: Jarum penunjuk kiblat dengan rincian derajat sudut dari arah Utara kompas.
 - **Optimasi Sensor Cerdas**: Sensor kompas otomatis dijeda (*paused*) saat tab tidak aktif guna menghemat daya baterai dan penggunaan resource perangkat.
 
-### 6. ⚙️ Tab 5: Pengaturan & Sinkronisasi Akun
-- **Integrasi Akun Google**: Masuk dengan akun Google (didukung profil demo `Ahmad Fathoni - ahmad.fathoni@itbs.ac.id`).
-- **Sinkronisasi Google Calendar**: Fitur ekspor dan sinkronisasi satu klik ke layanan kalender Google.
+### 6. Tab Profil
+- Form login menyediakan akun demo User (`mahasiswa@itbs.ac.id`) dan Admin (`ahmad.fathoni@itbs.ac.id`), keduanya dengan kata sandi demo `123456`. Admin dapat menambah, mengedit, dan menghapus doa.
+- Agenda disimpan di perangkat sesuai akun aktif. Agenda versi lama tetap tersimpan secara terpisah karena tidak memiliki informasi pemilik. Untuk memuat kembali agenda Google, gunakan **Kalender → Import Google Cal** saat keluar dari akun demo, lalu masuk dengan akun Google yang memiliki agenda tersebut.
+- Akun demo memakai contoh agenda lokal. Akun Google yang terhubung dapat mengimpor agenda dan mengekspor jadwal sholat.
 - **Kustomisasi Preferensi Pengguna**:
   - **Tampilan**: Pilihan *Mode Gelap (Dark Mode)*, *Mode Terang (Light Mode)*, atau *Ikuti Sistem*.
   - **Bahasa**: Mendukung *Bahasa Indonesia (ID)* dan *English (EN)*.

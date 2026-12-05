@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:geolocator/geolocator.dart';
 import '../../../core/constants/city_data.dart';
 import '../models/city.dart';
 import '../models/prayer_time.dart';
@@ -7,7 +8,8 @@ import '../services/prayer_service.dart';
 
 class PrayerProvider extends ChangeNotifier {
   final PrayerService _prayerService = PrayerService();
-  final LocationService _locationService = LocationService();
+  late final LocationService _locationService =
+      LocationService(prayerService: _prayerService);
 
   City? _currentCity;
   PrayerTime? _prayerTime;
@@ -16,7 +18,10 @@ class PrayerProvider extends ChangeNotifier {
   bool _isDetectingLocation = false;
   String _errorMessage = '';
   String _statusMessage = 'Lokasi Manual: KOTA JAKARTA';
-  bool _isGpsMode = false;
+  Position? _devicePosition;
+  int _locationRequest = 0;
+  int _scheduleRequest = 0;
+  bool _disposed = false;
 
   City? get currentCity => _currentCity;
   PrayerTime? get prayerTime => _prayerTime;
@@ -25,60 +30,65 @@ class PrayerProvider extends ChangeNotifier {
   bool get isDetectingLocation => _isDetectingLocation;
   String get errorMessage => _errorMessage;
   String get statusMessage => _statusMessage;
-  bool get isGpsMode => _isGpsMode;
+  Position? get devicePosition => _devicePosition;
+  bool get isGpsMode => _devicePosition != null;
   List<City> get availableCities => CityData.popularCities;
 
   PrayerProvider() {
     // Set default city to Jakarta
     _currentCity = CityData.defaultCity;
-    fetchPrayerTimeForCity(_currentCity!.lokasi, isManual: true);
+    _fetchPrayerTimesInternal(_currentCity!.id, _selectedDate);
   }
 
   /// Automatically detect location using device GPS (requires user permission)
   Future<LocationResult> detectLocationAndFetchPrayerTime() async {
+    final request = ++_locationRequest;
     _isDetectingLocation = true;
-    _errorMessage = '';
     notifyListeners();
 
     try {
       final result = await _locationService.getCurrentLocation();
 
-      if (result.status == LocationResultStatus.success && result.matchedCity != null) {
+      if (_disposed || request != _locationRequest) {
+        return LocationResult(
+            status: LocationResultStatus.cancelled, message: '');
+      }
+      if (result.status == LocationResultStatus.success &&
+          result.matchedCity != null) {
+        if (_currentCity?.id != result.matchedCity!.id) _prayerTime = null;
         _currentCity = result.matchedCity;
-        _isGpsMode = true;
-        _statusMessage = 'Lokasi Otomatis (GPS): ${_currentCity!.lokasi}';
-        await _fetchPrayerTimesInternal(_currentCity!.id, _selectedDate);
-      } else {
-        // Permission denied, service disabled, or error
-        _errorMessage = result.message;
+        _devicePosition = result.position;
         _statusMessage = result.message;
+        await _fetchPrayerTimesInternal(_currentCity!.id, _selectedDate);
+      }
+      if (_disposed || request != _locationRequest) {
+        return LocationResult(
+            status: LocationResultStatus.cancelled, message: '');
       }
       return result;
-    } catch (e) {
-      _errorMessage = 'Gagal mendeteksi lokasi: $e';
-      return LocationResult(
-        status: LocationResultStatus.error,
-        message: _errorMessage,
-      );
     } finally {
-      _isDetectingLocation = false;
-      notifyListeners();
+      if (!_disposed && request == _locationRequest) {
+        _isDetectingLocation = false;
+        notifyListeners();
+      }
     }
   }
 
   /// Select a city manually from available city list
   Future<void> selectManualCity(City city) async {
+    ++_locationRequest;
+    _isDetectingLocation = false;
+    if (_currentCity?.id != city.id) _prayerTime = null;
     _currentCity = city;
-    _isGpsMode = false;
+    _devicePosition = null;
     _statusMessage = 'Lokasi Manual: ${city.lokasi}';
-    _errorMessage = '';
-    notifyListeners();
 
     await _fetchPrayerTimesInternal(city.id, _selectedDate);
   }
 
   /// Change selected date and fetch prayer times for that date
   Future<void> setSelectedDate(DateTime date) async {
+    _prayerTime = null;
     _selectedDate = date;
     notifyListeners();
     if (_currentCity != null) {
@@ -87,59 +97,64 @@ class PrayerProvider extends ChangeNotifier {
   }
 
   /// Search city by name and fetch its prayer times
-  Future<void> fetchPrayerTimeForCity(String cityName, {bool isManual = true}) async {
-    _isLoading = true;
-    _errorMessage = '';
-    if (isManual) {
-      _isGpsMode = false;
-    }
+  Future<void> fetchPrayerTimeForCity(String cityName) async {
+    final request = ++_locationRequest;
+    _isDetectingLocation = false;
     notifyListeners();
 
     try {
       final city = await _prayerService.searchCity(cityName);
+      if (_disposed || request != _locationRequest) return;
       if (city != null) {
-        _currentCity = city;
-        _statusMessage = isManual
-            ? 'Lokasi Manual: ${city.lokasi}'
-            : 'Lokasi Otomatis: ${city.lokasi}';
-        await _fetchPrayerTimesInternal(city.id, _selectedDate);
+        await selectManualCity(city);
       } else {
         _errorMessage = 'Kota "$cityName" tidak ditemukan dalam database.';
+        notifyListeners();
       }
-    } catch (e) {
-      _errorMessage = 'Terjadi kesalahan: $e';
-    } finally {
-      _isLoading = false;
-      notifyListeners();
+    } on Exception {
+      if (!_disposed && request == _locationRequest) {
+        _errorMessage = 'Pencarian kota gagal. Coba lagi.';
+        notifyListeners();
+      }
     }
   }
 
   Future<void> _fetchPrayerTimesInternal(String cityId, DateTime date) async {
+    final request = ++_scheduleRequest;
     _isLoading = true;
     _errorMessage = '';
     notifyListeners();
 
     try {
       final schedule = await _prayerService.getPrayerTime(cityId, date);
-      if (schedule != null) {
-        _prayerTime = schedule;
-      } else {
-        _errorMessage = 'Jadwal sholat tidak ditemukan untuk tanggal yang dipilih.';
+      if (_disposed || request != _scheduleRequest) return;
+      _prayerTime = schedule;
+      if (schedule == null) {
+        _errorMessage =
+            'Jadwal belum tersedia. Periksa koneksi dan coba perbarui jadwal.';
       }
     } catch (e) {
-      _errorMessage = e.toString();
+      if (!_disposed && request == _scheduleRequest) {
+        _errorMessage = e.toString();
+      }
     } finally {
-      _isLoading = false;
-      notifyListeners();
+      if (!_disposed && request == _scheduleRequest) {
+        _isLoading = false;
+        notifyListeners();
+      }
     }
   }
 
   /// Refresh prayer times for the current city
   Future<void> refresh() async {
-    if (_isGpsMode) {
-      await detectLocationAndFetchPrayerTime();
-    } else if (_currentCity != null) {
+    if (_currentCity != null) {
       await _fetchPrayerTimesInternal(_currentCity!.id, _selectedDate);
     }
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    super.dispose();
   }
 }

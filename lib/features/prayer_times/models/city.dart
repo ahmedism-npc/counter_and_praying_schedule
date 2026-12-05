@@ -12,11 +12,19 @@ class City {
   });
 
   factory City.fromJson(Map<String, dynamic> json) {
+    final name = json['lokasi'];
+    final id = json['id']?.toString();
+    if (name is! String ||
+        name.trim().isEmpty ||
+        id == null ||
+        !RegExp(r'^\d+$').hasMatch(id)) {
+      throw const FormatException('Data kota tidak valid');
+    }
     return City(
-      id: json['id'].toString(),
-      lokasi: json['lokasi'] as String,
-      latitude: json['latitude'] != null ? (json['latitude'] as num).toDouble() : null,
-      longitude: json['longitude'] != null ? (json['longitude'] as num).toDouble() : null,
+      id: id,
+      lokasi: name,
+      latitude: double.tryParse(json['latitude']?.toString() ?? ''),
+      longitude: double.tryParse(json['longitude']?.toString() ?? ''),
     );
   }
 
@@ -32,9 +40,7 @@ class City {
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
-      other is City &&
-          runtimeType == other.runtimeType &&
-          id == other.id;
+      other is City && runtimeType == other.runtimeType && id == other.id;
 
   @override
   int get hashCode => id.hashCode;

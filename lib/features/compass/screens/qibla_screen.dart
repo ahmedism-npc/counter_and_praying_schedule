@@ -112,9 +112,12 @@ class _QiblaScreenState extends State<QiblaScreen> with WidgetsBindingObserver {
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
     final currentCity = prayerProvider.currentCity;
-    final userLat = currentCity?.latitude ?? -7.9797;
-    final userLon = currentCity?.longitude ?? 112.6304;
-    final qiblaAngle = _calculateQibla(userLat, userLon);
+    final position = prayerProvider.devicePosition;
+    final userLat = position?.latitude ?? currentCity?.latitude;
+    final userLon = position?.longitude ?? currentCity?.longitude;
+    final qiblaAngle = userLat != null && userLon != null
+        ? _calculateQibla(userLat, userLon)
+        : null;
 
     return Scaffold(
       appBar: widget.showAppBar
@@ -214,7 +217,7 @@ class _QiblaScreenState extends State<QiblaScreen> with WidgetsBindingObserver {
                     ),
                     const SizedBox(height: 4),
                     Text(
-                      '${qiblaAngle.toStringAsFixed(1)}°',
+                      qiblaAngle == null ? 'Arah belum tersedia' : '${qiblaAngle.toStringAsFixed(1)}°',
                       style: const TextStyle(
                         fontSize: 42,
                         fontWeight: FontWeight.bold,
@@ -273,6 +276,9 @@ class _QiblaScreenState extends State<QiblaScreen> with WidgetsBindingObserver {
               ValueListenableBuilder<double?>(
                 valueListenable: _headingNotifier,
                 builder: (context, headingValue, _) {
+                  if (qiblaAngle == null) {
+                    return const Text('Gunakan GPS untuk mendapatkan arah kiblat di lokasi ini.');
+                  }
                   final heading = headingValue ?? 0.0;
                   final qiblaNeedleRotation = (qiblaAngle - heading) * (pi / 180.0);
                   final compassDialRotation = -heading * (pi / 180.0);
@@ -481,7 +487,7 @@ class _QiblaScreenState extends State<QiblaScreen> with WidgetsBindingObserver {
               SizedBox(
                 width: double.infinity,
                 child: ElevatedButton.icon(
-                  onPressed: () {
+                  onPressed: qiblaAngle == null ? null : () {
                     showDialog(
                       context: context,
                       builder: (ctx) => AlertDialog(

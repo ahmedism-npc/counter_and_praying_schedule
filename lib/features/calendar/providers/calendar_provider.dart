@@ -5,7 +5,12 @@ import '../../auth/providers/auth_provider.dart';
 import '../models/calendar_agenda.dart';
 
 class CalendarProvider extends ChangeNotifier {
-  static const String _storageKey = 'personal_calendar_agendas_v1';
+  final AuthProvider _auth;
+  late String _scope;
+  late Future<void> _ready;
+  int _generation = 0;
+  bool _importing = false;
+  String get _storageKey => 'calendar_v2_$_scope';
 
   List<CalendarAgenda> _agendas = [];
   bool _isLoading = false;
@@ -15,8 +20,27 @@ class CalendarProvider extends ChangeNotifier {
   bool get isLoading => _isLoading;
   String get statusMessage => _statusMessage;
 
-  CalendarProvider() {
-    _loadAgendas();
+  CalendarProvider(this._auth) {
+    _scope = _auth.calendarScope;
+    _ready = _loadAgendas(_generation);
+    _auth.addListener(_onAccountChanged);
+  }
+
+  void _onAccountChanged() {
+    if (_scope == _auth.calendarScope) return;
+    _generation++;
+    _scope = _auth.calendarScope;
+    _agendas = [];
+    _statusMessage = '';
+    _importing = false;
+    _ready = _loadAgendas(_generation);
+  }
+
+  @override
+  void dispose() {
+    _generation++;
+    _auth.removeListener(_onAccountChanged);
+    super.dispose();
   }
 
   /// Get agendas for a specific date (matching year, month, and day)
@@ -36,44 +60,44 @@ class CalendarProvider extends ChangeNotifier {
         agenda.date.day == date.day);
   }
 
-  Future<void> _loadAgendas() async {
+  Future<void> _loadAgendas(int generation) async {
     _isLoading = true;
     notifyListeners();
-
     try {
       final prefs = await SharedPreferences.getInstance();
-      final storedData = prefs.getString(_storageKey);
-
-      if (storedData != null && storedData.isNotEmpty) {
-        final List<dynamic> decoded = json.decode(storedData);
-        _agendas = decoded
-            .map((item) => CalendarAgenda.fromJson(item as Map<String, dynamic>))
+      if (generation != _generation) return;
+      // Legacy entries have no owner. Leave that store intact and unassigned.
+      final data = prefs.getString(_storageKey);
+      if (data != null) {
+        _agendas = (json.decode(data) as List)
+            .map(
+                (item) => CalendarAgenda.fromJson(item as Map<String, dynamic>))
             .toList();
-      }
-
-      // If storage is empty, initialize with rich dummy agendas for demo/dummy account
-      if (_agendas.isEmpty) {
+      } else if (_scope == 'guest' || _auth.isDemo) {
         _agendas = _generateInitialDummyAgendas();
-        await _saveToStorage();
       }
     } catch (_) {
-      _agendas = _generateInitialDummyAgendas();
+      _statusMessage = 'Agenda lokal tidak dapat dibaca.';
     } finally {
-      _isLoading = false;
-      notifyListeners();
+      if (generation == _generation) {
+        _isLoading = false;
+        notifyListeners();
+      }
     }
   }
 
   Future<void> _saveToStorage() async {
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      final encoded = json.encode(_agendas.map((a) => a.toJson()).toList());
-      await prefs.setString(_storageKey, encoded);
-    } catch (_) {}
+    final key = _storageKey;
+    final encoded = json.encode(_agendas.map((a) => a.toJson()).toList());
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(key, encoded);
   }
 
   /// Add new personal agenda
   Future<void> addAgenda(CalendarAgenda agenda) async {
+    final generation = _generation;
+    await _ready;
+    if (generation != _generation) return;
     _agendas.add(agenda);
     _agendas.sort((a, b) => a.startTime.compareTo(b.startTime));
     notifyListeners();
@@ -82,6 +106,9 @@ class CalendarProvider extends ChangeNotifier {
 
   /// Delete personal agenda by ID
   Future<void> deleteAgenda(String id) async {
+    final generation = _generation;
+    await _ready;
+    if (generation != _generation) return;
     _agendas.removeWhere((a) => a.id == id);
     notifyListeners();
     await _saveToStorage();
@@ -89,6 +116,9 @@ class CalendarProvider extends ChangeNotifier {
 
   /// Toggle completion state of an agenda item
   Future<void> toggleAgendaCompleted(String id) async {
+    final generation = _generation;
+    await _ready;
+    if (generation != _generation) return;
     final index = _agendas.indexWhere((a) => a.id == id);
     if (index != -1) {
       final item = _agendas[index];
@@ -99,27 +129,26 @@ class CalendarProvider extends ChangeNotifier {
   }
 
   /// Import agendas from Google Calendar
-  Future<int> importFromGoogleCalendar(AuthProvider authProvider) async {
+  Future<int> importFromGoogleCalendar() async {
+    final generation = _generation;
+    await _ready;
+    if (generation != _generation || _importing) return 0;
+    if (!_auth.isLoggedIn) {
+      _statusMessage = 'Impor dibatalkan. Akun Google belum terhubung.';
+      return 0;
+    }
+    _importing = true;
     _isLoading = true;
-    _statusMessage = 'Mengimpor agenda dari Google Calendar...';
     notifyListeners();
-
     int importedCount = 0;
     try {
-      // 1. If not logged in yet, trigger sign in
-      if (!authProvider.isLoggedIn) {
-        await authProvider.signInWithGoogle();
-      }
-
-      // 2. Attempt fetching from Google Calendar API
-      final googleEvents = await authProvider.fetchGoogleCalendarEvents();
-
-      if (googleEvents.isNotEmpty) {
+      if (!_auth.isDemo) {
+        final googleEvents = await _auth.fetchGoogleCalendarEvents();
+        if (generation != _generation) return 0;
         for (final evt in googleEvents) {
+          final startDateTime = evt.start?.dateTime?.toLocal() ?? evt.start?.date;
+          if (evt.id == null || startDateTime == null) continue;
           final summary = evt.summary ?? 'Agenda Google Calendar';
-          final startDateTime = evt.start?.dateTime?.toLocal() ??
-              evt.start?.date ??
-              DateTime.now();
           final endDateTime = evt.end?.dateTime?.toLocal();
 
           final startTime =
@@ -129,9 +158,10 @@ class CalendarProvider extends ChangeNotifier {
               : null;
 
           final agenda = CalendarAgenda(
-            id: 'gcal_${evt.id ?? DateTime.now().millisecondsSinceEpoch}_$importedCount',
+            id: 'gcal_${evt.id}',
             title: summary,
-            date: DateTime(startDateTime.year, startDateTime.month, startDateTime.day),
+            date: DateTime(
+                startDateTime.year, startDateTime.month, startDateTime.day),
             startTime: startTime,
             endTime: endTime,
             notes: evt.description ?? 'Disinkronkan dari Google Calendar',
@@ -155,14 +185,16 @@ class CalendarProvider extends ChangeNotifier {
             date: DateTime(now.year, now.month, now.day),
             startTime: '10:00',
             endTime: '11:30',
-            notes: 'Link Google Meet: meet.google.com/itbs-kuliah-umum (Akun: ahmad.fathoni@itbs.ac.id)',
+            notes:
+                'Link Google Meet: meet.google.com/itbs-kuliah-umum (Akun: ahmad.fathoni@itbs.ac.id)',
             category: 'Google Calendar',
             isFromGoogle: true,
           ),
           CalendarAgenda(
             id: 'gcal_dummy_2_${now.millisecondsSinceEpoch}',
             title: 'Sinkronisasi Evaluasi Proyek Akhir',
-            date: DateTime(now.year, now.month, now.day).add(const Duration(days: 1)),
+            date: DateTime(now.year, now.month, now.day)
+                .add(const Duration(days: 1)),
             startTime: '14:00',
             endTime: '15:30',
             notes: 'Jadwal Google Classroom & Kalender Akademik ITBS',
@@ -172,7 +204,8 @@ class CalendarProvider extends ChangeNotifier {
           CalendarAgenda(
             id: 'gcal_dummy_3_${now.millisecondsSinceEpoch}',
             title: 'Seminar Riset Kecerdasan Buatan & Mobile',
-            date: DateTime(now.year, now.month, now.day).add(const Duration(days: 3)),
+            date: DateTime(now.year, now.month, now.day)
+                .add(const Duration(days: 3)),
             startTime: '08:30',
             endTime: '10:00',
             notes: 'Undangan Calendar: Dr. Ir. Fathoni (Google Calendar)',
@@ -195,14 +228,22 @@ class CalendarProvider extends ChangeNotifier {
 
       _agendas.sort((a, b) => a.startTime.compareTo(b.startTime));
       await _saveToStorage();
-      _statusMessage = 'Berhasil mengimpor $importedCount agenda Google Calendar';
+      if (generation != _generation) return 0;
+      _statusMessage = _auth.isDemo
+          ? '$importedCount agenda contoh ditambahkan ke kalender demo.'
+          : '$importedCount agenda baru diimpor dari Google Calendar.';
       return importedCount;
-    } catch (e) {
-      _statusMessage = 'Gagal mengimpor: $e';
+    } catch (_) {
+      if (generation == _generation) {
+        _statusMessage = 'Impor gagal. Periksa koneksi dan akses kalender.';
+      }
       return 0;
     } finally {
-      _isLoading = false;
-      notifyListeners();
+      if (generation == _generation) {
+        _importing = false;
+        _isLoading = false;
+        notifyListeners();
+      }
     }
   }
 
@@ -217,7 +258,8 @@ class CalendarProvider extends ChangeNotifier {
         date: DateTime(now.year, now.month, now.day),
         startTime: '09:00',
         endTime: '11:00',
-        notes: 'Aula Utama ITBS bersama Ustadz Dr. H. Abdurrahman (Akun: ahmad.fathoni@itbs.ac.id)',
+        notes:
+            'Aula Utama ITBS bersama Ustadz Dr. H. Abdurrahman (Akun: ahmad.fathoni@itbs.ac.id)',
         category: 'Kajian',
       ),
       CalendarAgenda(
@@ -232,16 +274,19 @@ class CalendarProvider extends ChangeNotifier {
       CalendarAgenda(
         id: 'dummy_3',
         title: 'Puasa Sunnah Ayyamul Bidh',
-        date: DateTime(now.year, now.month, now.day).add(const Duration(days: 1)),
+        date:
+            DateTime(now.year, now.month, now.day).add(const Duration(days: 1)),
         startTime: '04:00',
         endTime: '04:30',
-        notes: 'Sahur bersama dan berniat puasa sunnah pertengahan bulan hijriah',
+        notes:
+            'Sahur bersama dan berniat puasa sunnah pertengahan bulan hijriah',
         category: 'Ibadah',
       ),
       CalendarAgenda(
         id: 'dummy_4',
         title: 'Rapat Panitia Peringatan Maulid Nabi',
-        date: DateTime(now.year, now.month, now.day).add(const Duration(days: 1)),
+        date:
+            DateTime(now.year, now.month, now.day).add(const Duration(days: 1)),
         startTime: '13:30',
         endTime: '15:00',
         notes: 'Ruang Sidang Lt. 2 - Pembahasan rundown acara dan konsumsi',
@@ -250,16 +295,19 @@ class CalendarProvider extends ChangeNotifier {
       CalendarAgenda(
         id: 'dummy_5',
         title: 'Persiapan Sholat Jumat & Infaq Berkah ITBS',
-        date: DateTime(now.year, now.month, now.day).add(const Duration(days: 2)),
+        date:
+            DateTime(now.year, now.month, now.day).add(const Duration(days: 2)),
         startTime: '11:30',
         endTime: '12:45',
-        notes: 'Masjid Agung ITBS - Datang lebih awal untuk mendengarkan khutbah',
+        notes:
+            'Masjid Agung ITBS - Datang lebih awal untuk mendengarkan khutbah',
         category: 'Ibadah',
       ),
       CalendarAgenda(
         id: 'dummy_6',
         title: 'Bimbingan Studi Kasus Mobile Computing',
-        date: DateTime(now.year, now.month, now.day).add(const Duration(days: 3)),
+        date:
+            DateTime(now.year, now.month, now.day).add(const Duration(days: 3)),
         startTime: '10:00',
         endTime: '11:45',
         notes: 'Lab Komputer ITBS bersama Dosen Pembimbing',

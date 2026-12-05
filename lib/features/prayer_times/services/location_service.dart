@@ -1,35 +1,50 @@
-import 'dart:math';
+import 'dart:async';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:geolocator/geolocator.dart';
-import '../../../core/constants/city_data.dart';
 import '../models/city.dart';
+import 'prayer_service.dart';
 
 enum LocationResultStatus {
   success,
   serviceDisabled,
   permissionDenied,
   permissionDeniedForever,
+  cityUnresolved,
+  cancelled,
   error,
 }
 
 class LocationResult {
   final LocationResultStatus status;
   final Position? position;
-  final String? detectedCityName;
   final City? matchedCity;
   final String message;
 
   LocationResult({
     required this.status,
     this.position,
-    this.detectedCityName,
     this.matchedCity,
     required this.message,
   });
 }
 
 class LocationService {
+  LocationService({PrayerService? prayerService})
+      : _prayerService = prayerService ?? PrayerService();
+
+  static const _locationChannel = MethodChannel('counter_project/location');
+  final PrayerService _prayerService;
+
   /// Request permission and detect current device location using GPS
   Future<LocationResult> getCurrentLocation() async {
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) {
+      return LocationResult(
+        status: LocationResultStatus.error,
+        message:
+            'Pencocokan kota otomatis tersedia di Android. Pilih kota secara manual.',
+      );
+    }
     try {
       // 1. Check if location services are enabled on device
       final serviceEnabled = await Geolocator.isLocationServiceEnabled();
@@ -62,56 +77,66 @@ class LocationService {
         );
       }
 
-      // 3. Permission granted, get current GPS position
       final position = await Geolocator.getCurrentPosition(
-        desiredAccuracy: LocationAccuracy.medium,
-        timeLimit: const Duration(seconds: 10),
+        desiredAccuracy: LocationAccuracy.high,
+        timeLimit: const Duration(seconds: 15),
       );
+      final City? city;
+      try {
+        city = await _findCity(position);
+      } on Exception {
+        return _unresolved(position);
+      }
+      if (city == null) return _unresolved(position);
 
-      // 4. Calculate nearest city from GPS coordinates using Haversine formula
-      final matchedCity = findNearestCity(position.latitude, position.longitude);
-
+      final source = position.isMocked ? 'Lokasi simulasi' : 'Lokasi perangkat';
       return LocationResult(
         status: LocationResultStatus.success,
         position: position,
-        detectedCityName: matchedCity.lokasi,
-        matchedCity: matchedCity,
-        message: 'Lokasi berhasil terdeteksi: ${matchedCity.lokasi}',
+        matchedCity: city,
+        message:
+            '$source: ${city.lokasi} (akurasi ±${position.accuracy.round()} m).',
       );
-    } catch (e) {
+    } on TimeoutException {
       return LocationResult(
         status: LocationResultStatus.error,
-        message: 'Gagal mendeteksi lokasi: $e. Anda dapat memilih kota secara manual.',
+        message:
+            'Lokasi perangkat belum diterima. Coba lagi atau pilih kota secara manual.',
+      );
+    } on Exception {
+      return LocationResult(
+        status: LocationResultStatus.error,
+        message:
+            'Lokasi perangkat tidak tersedia. Coba lagi atau pilih kota secara manual.',
       );
     }
   }
 
-  /// Calculates nearest Indonesian city using Haversine formula
-  City findNearestCity(double lat, double lng) {
-    City closest = CityData.popularCities.first;
-    double minDistance = double.infinity;
+  Future<City?> _findCity(Position position) async {
+    final address = await _locationChannel.invokeMapMethod<String, String>(
+      'lookupAddress',
+      {'latitude': position.latitude, 'longitude': position.longitude},
+    ).timeout(const Duration(seconds: 8));
+    if (address?['countryCode']?.toUpperCase() != 'ID') return null;
 
-    for (final city in CityData.popularCities) {
-      if (city.latitude != null && city.longitude != null) {
-        final dist = _haversineDistance(lat, lng, city.latitude!, city.longitude!);
-        if (dist < minDistance) {
-          minDistance = dist;
-          closest = city;
-        }
-      }
+    final province = address?['adminArea']?.trim().toUpperCase();
+    if (province == 'JAKARTA' ||
+        province == 'DKI JAKARTA' ||
+        province == 'DAERAH KHUSUS IBUKOTA JAKARTA') {
+      return _prayerService.findScheduleCity('Kota Jakarta');
     }
-    return closest;
+    final district = address?['subAdminArea']?.trim();
+    final region = district != null && district.isNotEmpty
+        ? district
+        : address?['locality']?.trim();
+    if (region == null || region.isEmpty) return null;
+    return _prayerService.findScheduleCity(region);
   }
 
-  double _haversineDistance(double lat1, double lon1, double lat2, double lon2) {
-    const r = 6371; // Earth radius in km
-    final dLat = _degToRad(lat2 - lat1);
-    final dLon = _degToRad(lon2 - lon1);
-    final a = sin(dLat / 2) * sin(dLat / 2) +
-        cos(_degToRad(lat1)) * cos(_degToRad(lat2)) * sin(dLon / 2) * sin(dLon / 2);
-    final c = 2 * atan2(sqrt(a), sqrt(1 - a));
-    return r * c;
-  }
-
-  double _degToRad(double deg) => deg * (pi / 180.0);
+  LocationResult _unresolved(Position position) => LocationResult(
+        status: LocationResultStatus.cityUnresolved,
+        position: position,
+        message:
+            'Lokasi perangkat diterima, tetapi kota atau kabupaten untuk jadwal belum bisa dicocokkan. Pilih secara manual.',
+      );
 }

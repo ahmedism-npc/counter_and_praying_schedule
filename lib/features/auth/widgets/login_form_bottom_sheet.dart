@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../../core/theme/app_theme.dart';
+import '../models/demo_account.dart';
 import '../providers/auth_provider.dart';
 
 class LoginFormBottomSheet extends StatefulWidget {
@@ -19,7 +20,6 @@ class _LoginFormBottomSheetState extends State<LoginFormBottomSheet> {
   final TextEditingController _emailController = TextEditingController();
   final TextEditingController _passwordController = TextEditingController();
   bool _obscurePassword = true;
-  bool _isLoading = false;
   String? _errorMessage;
 
   @override
@@ -29,77 +29,44 @@ class _LoginFormBottomSheetState extends State<LoginFormBottomSheet> {
     super.dispose();
   }
 
-  void _fillDemoCredentials() {
+  void _fillDemoCredentials(DemoAccount account) {
     setState(() {
-      _emailController.text = 'ahmad.fathoni@itbs.ac.id';
-      _passwordController.text = '123456';
+      _emailController.text = account.email;
+      _passwordController.text = DemoAccount.password;
       _errorMessage = null;
     });
   }
 
-  Future<void> _handleLogin() async {
+  void _handleLogin() {
     final email = _emailController.text.trim();
     final password = _passwordController.text.trim();
-    final authProvider = Provider.of<AuthProvider>(context, listen: false);
+    final isEn = widget.languageCode == 'en';
+    final auth = context.read<AuthProvider>();
 
-    // Validasi login menggunakan percabangan if-else
     if (email.isEmpty || password.isEmpty) {
       setState(() {
-        _errorMessage = widget.languageCode == 'en'
+        _errorMessage = isEn
             ? 'Email and password cannot be empty.'
-            : 'Email dan password wajib diisi.';
+            : 'Email dan kata sandi wajib diisi.';
       });
-    } else if (email == 'ahmad.fathoni@itbs.ac.id' && (password == '123456' || password == 'itbs123')) {
-      setState(() {
-        _errorMessage = null;
-        _isLoading = true;
-      });
-
-      await authProvider.loginWithDummyGoogle(
-        name: 'Ahmad Fathoni (Demo Google User)',
-        email: 'ahmad.fathoni@itbs.ac.id',
-      );
-
-      if (mounted) {
-        Navigator.of(context).pop(true);
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Login berhasil! Selamat datang, Ahmad Fathoni.'),
-            backgroundColor: AppColors.primary,
-            duration: Duration(seconds: 2),
-          ),
-        );
-      }
-    } else if (email == 'mahasiswa@itbs.ac.id' && (password == '123456' || password == 'itbs123')) {
-      setState(() {
-        _errorMessage = null;
-        _isLoading = true;
-      });
-
-      await authProvider.loginWithDummyGoogle(
-        name: 'Mahasiswa ITBS',
-        email: 'mahasiswa@itbs.ac.id',
-      );
-
-      if (mounted) {
-        Navigator.of(context).pop(true);
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Login berhasil sebagai Mahasiswa ITBS.'),
-            backgroundColor: AppColors.primary,
-            duration: Duration(seconds: 2),
-          ),
-        );
-      }
-    } else {
-      setState(() {
-        _errorMessage = widget.languageCode == 'en'
-            ? 'Invalid email or password. Use: ahmad.fathoni@itbs.ac.id / 123456'
-            : 'Email atau password salah! Gunakan: ahmad.fathoni@itbs.ac.id / 123456';
-      });
+      return;
     }
-  }
+    if (!auth.signInWithDemoAccount(email, password)) {
+      setState(() {
+        _errorMessage = isEn
+            ? 'Invalid demo email or password.'
+            : 'Email atau kata sandi akun demo salah.';
+      });
+      return;
+    }
 
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(isEn
+          ? 'Signed in as ${auth.roleLabel}.'
+          : 'Berhasil masuk sebagai ${auth.roleLabel}.')),
+    );
+    Navigator.of(context).pop(true);
+  }
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
@@ -160,8 +127,8 @@ class _LoginFormBottomSheetState extends State<LoginFormBottomSheet> {
             const SizedBox(height: 6),
             Text(
               isEn
-                  ? 'Enter your email and password to connect with Google Calendar.'
-                  : 'Masukkan email dan password akun Anda untuk sinkronisasi Google Calendar.',
+                  ? 'Choose a demo account to try the app.'
+                  : 'Pilih akun demo untuk mencoba aplikasi.',
               style: TextStyle(
                 fontSize: 12,
                 color: isDark ? Colors.grey.shade400 : Colors.black54,
@@ -200,7 +167,7 @@ class _LoginFormBottomSheetState extends State<LoginFormBottomSheet> {
               keyboardType: TextInputType.emailAddress,
               decoration: InputDecoration(
                 labelText: isEn ? 'Email Address *' : 'Alamat Email *',
-                hintText: 'misal: ahmad.fathoni@itbs.ac.id',
+                hintText: DemoAccount.user.email,
                 prefixIcon: const Icon(Icons.email_outlined),
                 border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
                 contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
@@ -232,70 +199,37 @@ class _LoginFormBottomSheetState extends State<LoginFormBottomSheet> {
             ),
             const SizedBox(height: 14),
 
-            // Card Bantuan Kredensial Demo ITBS
-            Container(
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: isDark ? AppColors.surfaceDark : Colors.grey.shade50,
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(
-                  color: isDark ? Colors.white12 : Colors.grey.shade200,
+            Text(
+              isEn
+                  ? 'Demo accounts · Password ${DemoAccount.password}'
+                  : 'Akun demo · Kata sandi ${DemoAccount.password}',
+              style: const TextStyle(fontWeight: FontWeight.w600),
+            ),
+            for (final account in DemoAccount.values)
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                title: Text(account.roleLabel),
+                subtitle: Text(account.email),
+                trailing: TextButton(
+                  onPressed: () => _fillDemoCredentials(account),
+                  child: Text(isEn ? 'Autofill' : 'Isi Otomatis'),
                 ),
               ),
-              child: Row(
-                children: [
-                  const Icon(Icons.info_outline, size: 20, color: AppColors.primary),
-                  const SizedBox(width: 10),
-                  const Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          'Akun Demo Pengujian:',
-                          style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold),
-                        ),
-                        Text(
-                          'ahmad.fathoni@itbs.ac.id (Pass: 123456)',
-                          style: TextStyle(fontSize: 11, color: Colors.grey),
-                        ),
-                      ],
-                    ),
-                  ),
-                  TextButton(
-                    onPressed: _fillDemoCredentials,
-                    style: TextButton.styleFrom(
-                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                      visualDensity: VisualDensity.compact,
-                    ),
-                    child: const Text(
-                      'Isi Otomatis',
-                      style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold),
-                    ),
-                  ),
-                ],
-              ),
-            ),
             const SizedBox(height: 18),
 
             // Tombol Masuk / Login
             ElevatedButton(
-              onPressed: _isLoading ? null : _handleLogin,
+              onPressed: _handleLogin,
               style: ElevatedButton.styleFrom(
                 backgroundColor: AppColors.primary,
                 foregroundColor: Colors.white,
                 padding: const EdgeInsets.symmetric(vertical: 14),
                 shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
               ),
-              child: _isLoading
-                  ? const SizedBox(
-                      width: 20,
-                      height: 20,
-                      child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
-                    )
-                  : Text(
-                      isEn ? 'Sign In' : 'Masuk',
-                      style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold),
-                    ),
+              child: Text(
+                isEn ? 'Sign In' : 'Masuk',
+                style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold),
+              ),
             ),
           ],
         ),

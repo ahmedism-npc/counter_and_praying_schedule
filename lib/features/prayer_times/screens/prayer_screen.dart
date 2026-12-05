@@ -8,18 +8,6 @@ import '../providers/prayer_provider.dart';
 import '../services/location_service.dart';
 import '../../../../pages/doa_page.dart';
 
-class PrayerCountdownData {
-  final String nextPrayerName;
-  final String nextPrayerTime;
-  final String countdownString;
-
-  const PrayerCountdownData({
-    required this.nextPrayerName,
-    required this.nextPrayerTime,
-    required this.countdownString,
-  });
-}
-
 class PrayerScreen extends StatefulWidget {
   final bool showAppBar;
   final bool isActive;
@@ -32,16 +20,9 @@ class PrayerScreen extends StatefulWidget {
 
 class _PrayerScreenState extends State<PrayerScreen> with WidgetsBindingObserver {
   final TextEditingController _searchController = TextEditingController();
-  DateTime _selectedDate = DateTime.now();
   Timer? _countdownTimer;
 
-  final ValueNotifier<PrayerCountdownData> _countdownNotifier = ValueNotifier(
-    const PrayerCountdownData(
-      nextPrayerName: 'Memuat...',
-      nextPrayerTime: '--:--',
-      countdownString: '-- : -- : --',
-    ),
-  );
+  final _clock = ValueNotifier(DateTime.now());
 
   @override
   void initState() {
@@ -98,99 +79,31 @@ class _PrayerScreenState extends State<PrayerScreen> with WidgetsBindingObserver
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _stopCountdownTimer();
-    _countdownNotifier.dispose();
+    _clock.dispose();
     _searchController.dispose();
     super.dispose();
   }
 
-  void _updateCountdown() {
-    final prayerProvider = Provider.of<PrayerProvider>(context, listen: false);
-    final pt = prayerProvider.prayerTime;
-    if (pt == null) return;
-
-    final now = DateTime.now();
-
-    final prayers = [
-      {'name': 'Subuh', 'time': pt.subuh},
-      {'name': 'Zuhur', 'time': pt.dzuhur},
-      {'name': 'Ashar', 'time': pt.ashar},
-      {'name': 'Maghrib', 'time': pt.maghrib},
-      {'name': 'Isya', 'time': pt.isya},
-    ];
-
-    Map<String, String>? nextPrayer;
-    Duration? minDiff;
-
-    for (final p in prayers) {
-      final parts = p['time']!.split(':');
-      if (parts.length < 2) continue;
-      final hour = int.tryParse(parts[0]) ?? 0;
-      final min = int.tryParse(parts[1]) ?? 0;
-
-      var pDateTime = DateTime(now.year, now.month, now.day, hour, min);
-      if (pDateTime.isBefore(now)) {
-        pDateTime = pDateTime.add(const Duration(days: 1));
-      }
-
-      final diff = pDateTime.difference(now);
-      if (minDiff == null || diff < minDiff) {
-        minDiff = diff;
-        nextPrayer = p;
-      }
-    }
-
-    if (nextPrayer != null && minDiff != null) {
-      final hours = minDiff.inHours.toString().padLeft(2, '0');
-      final minutes = (minDiff.inMinutes % 60).toString().padLeft(2, '0');
-      final seconds = (minDiff.inSeconds % 60).toString().padLeft(2, '0');
-
-      _countdownNotifier.value = PrayerCountdownData(
-        nextPrayerName: nextPrayer['name']!,
-        nextPrayerTime: nextPrayer['time']!,
-        countdownString: '- $hours : $minutes : $seconds',
-      );
-    }
-  }
+  void _updateCountdown() => _clock.value = DateTime.now();
 
   void _handleDetectLocation(PrayerProvider provider) async {
     final result = await provider.detectLocationAndFetchPrayerTime();
     if (!mounted) return;
 
-    if (result.status == LocationResultStatus.permissionDenied ||
-        result.status == LocationResultStatus.permissionDeniedForever ||
-        result.status == LocationResultStatus.serviceDisabled) {
-      showDialog(
-        context: context,
-        builder: (ctx) => AlertDialog(
-          title: const Row(
-            children: [
-              Icon(Icons.location_off, color: Colors.orange),
-              SizedBox(width: 8),
-              Text('Izin Lokasi'),
-            ],
-          ),
-          content: Text(
-            '${result.message}\n\nAnda dapat memilih kota dari daftar kota manual.',
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx),
-              child: const Text('Tutup'),
-            ),
-          ],
-        ),
-      );
-    } else if (result.status == LocationResultStatus.success) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(result.message),
-          backgroundColor: AppColors.primary,
-          duration: const Duration(seconds: 2),
-        ),
-      );
-    }
+    if (result.status == LocationResultStatus.cancelled) return;
+    final success = result.status == LocationResultStatus.success;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(result.message),
+        action: success
+            ? null
+            : SnackBarAction(
+                label: 'Pilih kota',
+                onPressed: () => _showCityPicker(context, provider),
+              ),
+      ),
+    );
   }
-
   void _showCityPicker(BuildContext context, PrayerProvider provider) {
     showModalBottomSheet(
       context: context,
@@ -318,13 +231,9 @@ class _PrayerScreenState extends State<PrayerScreen> with WidgetsBindingObserver
       body: Consumer<PrayerProvider>(
         builder: (context, prayerProvider, _) {
           final pt = prayerProvider.prayerTime;
-          if (pt != null && _countdownNotifier.value.nextPrayerName == 'Memuat...') {
-            WidgetsBinding.instance.addPostFrameCallback((_) {
-              if (mounted) _updateCountdown();
-            });
-          }
+          final selectedDate = prayerProvider.selectedDate;
           final currentCityName = prayerProvider.currentCity?.lokasi ?? 'Memuat lokasi...';
-          final selectedHijri = HijriCalendar.fromDate(_selectedDate);
+          final selectedHijri = HijriCalendar.fromDate(selectedDate);
 
           return SingleChildScrollView(
             physics: const ClampingScrollPhysics(),
@@ -374,14 +283,28 @@ class _PrayerScreenState extends State<PrayerScreen> with WidgetsBindingObserver
                       ),
                       const SizedBox(height: 18),
 
+                      if (prayerProvider.isGpsMode) ...[
+                        Text(
+                          prayerProvider.statusMessage,
+                          style: const TextStyle(color: Colors.white70, fontSize: 12),
+                          textAlign: TextAlign.center,
+                        ),
+                        const SizedBox(height: 12),
+                      ],
+
                       // Next Prayer Title & Countdown (Optimasi: Hanya Bagian Ini yang Rebuild Per Detik)
-                      ValueListenableBuilder<PrayerCountdownData>(
-                        valueListenable: _countdownNotifier,
-                        builder: (context, countdownData, _) {
+                      ValueListenableBuilder<DateTime>(
+                        valueListenable: _clock,
+                        builder: (context, now, _) {
+                          final next = pt?.nextPrayer(now);
+                          if (next == null) {
+                            return Text(pt == null ? (prayerProvider.isLoading ? 'Memuat jadwal…' : 'Jadwal belum tersedia') : 'Jadwal ${pt.tanggal}', style: const TextStyle(color: Colors.white));
+                          }
+                          final remaining = next.remaining;
                           return Column(
                             children: [
                               Text(
-                                '${countdownData.nextPrayerName} ${countdownData.nextPrayerTime} WIB',
+                                '${next.name} ${next.time} ${pt!.zoneLabel}',
                                 style: const TextStyle(
                                   fontSize: 28,
                                   fontWeight: FontWeight.bold,
@@ -397,7 +320,7 @@ class _PrayerScreenState extends State<PrayerScreen> with WidgetsBindingObserver
                                   borderRadius: BorderRadius.circular(16),
                                 ),
                                 child: Text(
-                                  countdownData.countdownString,
+                                  remaining.toString().split('.').first,
                                   style: const TextStyle(
                                     fontSize: 20,
                                     fontWeight: FontWeight.bold,
@@ -424,9 +347,9 @@ class _PrayerScreenState extends State<PrayerScreen> with WidgetsBindingObserver
                                 child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
                               )
                             : const Icon(Icons.sync, color: Colors.white, size: 16),
-                        label: Text(
-                          prayerProvider.isGpsMode ? 'GPS Terhubung' : 'Update GPS',
-                          style: const TextStyle(color: Colors.white, fontSize: 13),
+                        label: const Text(
+                          'Update GPS',
+                          style: TextStyle(color: Colors.white, fontSize: 13),
                         ),
                         style: OutlinedButton.styleFrom(
                           side: const BorderSide(color: Colors.white60),
@@ -458,17 +381,14 @@ class _PrayerScreenState extends State<PrayerScreen> with WidgetsBindingObserver
                         IconButton(
                           icon: const Icon(Icons.chevron_left),
                           onPressed: () {
-                            final newDate = _selectedDate.subtract(const Duration(days: 1));
-                            setState(() {
-                              _selectedDate = newDate;
-                            });
+                            final newDate = selectedDate.subtract(const Duration(days: 1));
                             prayerProvider.setSelectedDate(newDate);
                           },
                         ),
                         Column(
                           children: [
                             Text(
-                              AppDateFormatter.formatDayMonthYear(_selectedDate),
+                              AppDateFormatter.formatDayMonthYear(selectedDate),
                               style: const TextStyle(
                                 fontSize: 15,
                                 fontWeight: FontWeight.bold,
@@ -488,10 +408,7 @@ class _PrayerScreenState extends State<PrayerScreen> with WidgetsBindingObserver
                         IconButton(
                           icon: const Icon(Icons.chevron_right),
                           onPressed: () {
-                            final newDate = _selectedDate.add(const Duration(days: 1));
-                            setState(() {
-                              _selectedDate = newDate;
-                            });
+                            final newDate = selectedDate.add(const Duration(days: 1));
                             prayerProvider.setSelectedDate(newDate);
                           },
                         ),
@@ -580,11 +497,16 @@ class _PrayerScreenState extends State<PrayerScreen> with WidgetsBindingObserver
                     padding: EdgeInsets.symmetric(vertical: 40),
                     child: Center(child: CircularProgressIndicator()),
                   )
+                else if (prayerProvider.errorMessage.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
+                    child: Text(prayerProvider.errorMessage, textAlign: TextAlign.center),
+                  )
                 else if (pt != null)
-                  ValueListenableBuilder<PrayerCountdownData>(
-                    valueListenable: _countdownNotifier,
-                    builder: (context, countdownData, _) {
-                      final activeName = countdownData.nextPrayerName;
+                  ValueListenableBuilder<DateTime>(
+                    valueListenable: _clock,
+                    builder: (context, now, _) {
+                      final activeName = pt.nextPrayer(now)?.name;
 
                       return Padding(
                         padding: const EdgeInsets.symmetric(horizontal: 16),

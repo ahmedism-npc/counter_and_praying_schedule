@@ -115,6 +115,7 @@ class PrayerNotificationService {
         importance: Importance.low,
         priority: Priority.low,
         ongoing: true,
+        visibility: NotificationVisibility.private,
         autoCancel: false,
         onlyAlertOnce: true,
         playSound: false,
@@ -159,47 +160,11 @@ class PrayerNotificationService {
   }
 
   String _buildNextPrayerSummary(PrayerTime? pt, String cityName) {
-    if (pt == null) {
-      return 'Memuat jadwal sholat • $cityName';
-    }
-
-    final now = DateTime.now();
-    final prayers = [
-      {'name': 'Subuh', 'time': pt.subuh},
-      {'name': 'Zuhur', 'time': pt.dzuhur},
-      {'name': 'Ashar', 'time': pt.ashar},
-      {'name': 'Maghrib', 'time': pt.maghrib},
-      {'name': 'Isya', 'time': pt.isya},
-    ];
-
-    Map<String, String>? nextPrayer;
-    Duration? minDiff;
-
-    for (final p in prayers) {
-      final parts = p['time']!.split(':');
-      if (parts.length < 2) continue;
-      final hour = int.tryParse(parts[0]) ?? 0;
-      final min = int.tryParse(parts[1]) ?? 0;
-
-      var pDateTime = DateTime(now.year, now.month, now.day, hour, min);
-      if (pDateTime.isBefore(now)) {
-        pDateTime = pDateTime.add(const Duration(days: 1));
-      }
-
-      final diff = pDateTime.difference(now);
-      if (minDiff == null || diff < minDiff) {
-        minDiff = diff;
-        nextPrayer = p;
-      }
-    }
-
-    if (nextPrayer == null || minDiff == null) {
-      return 'Jadwal Sholat Hari Ini • $cityName';
-    }
-
-    final hours = minDiff.inHours.toString().padLeft(2, '0');
-    final minutes = (minDiff.inMinutes % 60).toString().padLeft(2, '0');
-    return '${nextPrayer['name']} ${nextPrayer['time']} WIB (-$hours:$minutes) • $cityName';
+    final next = pt?.nextPrayer(DateTime.now());
+    if (next == null) return 'Jadwal sholat • $cityName';
+    final hours = next.remaining.inHours.toString().padLeft(2, '0');
+    final minutes = (next.remaining.inMinutes % 60).toString().padLeft(2, '0');
+    return '${next.name} ${next.time} ${pt!.zoneLabel} (-$hours:$minutes) • $cityName';
   }
 
   String _buildTodayAgendaText(CalendarProvider calendarProvider) {
@@ -207,9 +172,6 @@ class PrayerNotificationService {
     if (todayAgendas.isEmpty) {
       return '📅 Tidak ada agenda khusus hari ini';
     }
-    final formatted = todayAgendas
-        .map((a) => '${a.title} (${a.startTime})')
-        .join(', ');
-    return '📅 Agenda Hari Ini: $formatted';
+    return '📅 ${todayAgendas.length} agenda hari ini';
   }
 }

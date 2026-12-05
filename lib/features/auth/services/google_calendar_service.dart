@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'package:google_sign_in/google_sign_in.dart';
 import 'package:googleapis/calendar/v3.dart' as cal;
 import 'package:extension_google_sign_in_as_googleapis_auth/extension_google_sign_in_as_googleapis_auth.dart';
@@ -33,24 +34,30 @@ class GoogleCalendarService {
     DateTime? timeMin,
     DateTime? timeMax,
   }) async {
+    final client = await _googleSignIn.authenticatedClient();
+    if (client == null) throw StateError('Akun Google belum terhubung.');
     try {
-      final authClient = await _googleSignIn.authenticatedClient();
-      if (authClient == null) {
-        return [];
-      }
-
-      final calendarApi = cal.CalendarApi(authClient);
-      final events = await calendarApi.events.list(
-        'primary',
-        timeMin: (timeMin ?? DateTime.now().subtract(const Duration(days: 30))).toUtc(),
-        timeMax: (timeMax ?? DateTime.now().add(const Duration(days: 60))).toUtc(),
-        singleEvents: true,
-        orderBy: 'startTime',
-      );
-
-      return events.items ?? [];
-    } catch (_) {
-      return [];
+      final api = cal.CalendarApi(client);
+      final start =
+          (timeMin ?? DateTime.now().subtract(const Duration(days: 30)))
+              .toUtc();
+      final end =
+          (timeMax ?? DateTime.now().add(const Duration(days: 60))).toUtc();
+      final events = <cal.Event>[];
+      String? page;
+      do {
+        final result = await api.events.list('primary',
+            timeMin: start,
+            timeMax: end,
+            pageToken: page,
+            singleEvents: true,
+            orderBy: 'startTime');
+        events.addAll(result.items ?? []);
+        page = result.nextPageToken;
+      } while (page != null);
+      return events;
+    } finally {
+      client.close();
     }
   }
 
@@ -77,46 +84,47 @@ class GoogleCalendarService {
         {'name': 'Isya', 'time': prayerTime.isya},
       ];
 
-      for (final prayer in prayers) {
-        final timeParts = (prayer['time'] as String).split(':');
-        if (timeParts.length < 2) continue;
+      try {
+        for (final prayer in prayers) {
+          final startDateTime = prayerTime.utcTime(prayer['time']!);
+          final endDateTime = startDateTime.add(const Duration(minutes: 30));
 
-        final hour = int.tryParse(timeParts[0]) ?? 0;
-        final minute = int.tryParse(timeParts[1]) ?? 0;
+          final event = cal.Event(
+            id: utf8
+                .encode(
+                    'itbs/${date.year}/${date.month}/${date.day}/$cityName/${prayer['name']}')
+                .map((byte) => byte.toRadixString(16).padLeft(2, '0'))
+                .join(),
+            summary: '🕌 Sholat ${prayer['name']} - $cityName',
+            description:
+                'Waktu Sholat ${prayer['name']} di $cityName (${prayerTime.tanggal}). Disinkronkan otomatis dari aplikasi Jadwal Sholat & Tasbih.',
+            start: cal.EventDateTime(
+              dateTime: startDateTime.toUtc(),
+              timeZone: 'UTC',
+            ),
+            end: cal.EventDateTime(
+              dateTime: endDateTime.toUtc(),
+              timeZone: 'UTC',
+            ),
+            reminders: cal.EventReminders(
+              useDefault: false,
+              overrides: [
+                cal.EventReminder(method: 'popup', minutes: 10),
+              ],
+            ),
+          );
 
-        final startDateTime = DateTime(
-          date.year,
-          date.month,
-          date.day,
-          hour,
-          minute,
-        );
-        final endDateTime = startDateTime.add(const Duration(minutes: 30));
+          try {
+            await calendarApi.events.insert(event, 'primary');
+          } on cal.DetailedApiRequestError catch (error) {
+            if (error.status != 409) rethrow;
+          }
+        }
 
-        final event = cal.Event(
-          summary: '🕌 Sholat ${prayer['name']} - $cityName',
-          description:
-              'Waktu Sholat ${prayer['name']} di $cityName (${prayerTime.tanggal}). Disinkronkan otomatis dari aplikasi Jadwal Sholat & Tasbih.',
-          start: cal.EventDateTime(
-            dateTime: startDateTime.toUtc(),
-            timeZone: 'Asia/Jakarta',
-          ),
-          end: cal.EventDateTime(
-            dateTime: endDateTime.toUtc(),
-            timeZone: 'Asia/Jakarta',
-          ),
-          reminders: cal.EventReminders(
-            useDefault: false,
-            overrides: [
-              cal.EventReminder(method: 'popup', minutes: 10),
-            ],
-          ),
-        );
-
-        await calendarApi.events.insert(event, 'primary');
+        return true;
+      } finally {
+        authClient.close();
       }
-
-      return true;
     } catch (e) {
       return false;
     }

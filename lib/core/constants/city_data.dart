@@ -3,7 +3,7 @@ import '../../features/prayer_times/models/city.dart';
 class CityData {
   static final List<City> popularCities = [
     City(id: '1301', lokasi: 'KOTA JAKARTA', latitude: -6.2088, longitude: 106.8456),
-    City(id: '1227', lokasi: 'KOTA BANDUNG', latitude: -6.9175, longitude: 107.6191),
+    City(id: '1219', lokasi: 'KOTA BANDUNG', latitude: -6.9175, longitude: 107.6191),
     City(id: '1638', lokasi: 'KOTA SURABAYA', latitude: -7.2575, longitude: 112.7521),
     City(id: '1505', lokasi: 'KOTA YOGYAKARTA', latitude: -7.7956, longitude: 110.3695),
     City(id: '1433', lokasi: 'KOTA SEMARANG', latitude: -6.9667, longitude: 110.4167),
@@ -21,7 +21,7 @@ class CityData {
     City(id: '1221', lokasi: 'KOTA BEKASI', latitude: -6.2383, longitude: 106.9756),
     City(id: '1434', lokasi: 'KOTA SURAKARTA', latitude: -7.5755, longitude: 110.8243),
     City(id: '1106', lokasi: 'KOTA SERANG', latitude: -6.1104, longitude: 106.1640),
-    City(id: '1105', lokasi: 'KOTA TANGERANG', latitude: -6.1783, longitude: 106.6319),
+    City(id: '1107', lokasi: 'KOTA TANGERANG', latitude: -6.1783, longitude: 106.6319),
   ];
 
   static City get defaultCity => popularCities.first; // Jakarta

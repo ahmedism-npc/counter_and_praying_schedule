@@ -83,37 +83,6 @@ class SettingsScreen extends StatelessWidget {
     );
   }
 
-  void _showRoleDialog(BuildContext context, SettingsProvider provider) {
-    final lang = provider.languageCode;
-    showDialog(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text(lang == 'en' ? 'Select User Mode' : 'Pilih Mode Pengguna'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            _buildDialogOption(
-              title: lang == 'en' ? 'User (Regular)' : 'User (Pengguna Biasa)',
-              isSelected: provider.userRole == UserRole.user,
-              onTap: () {
-                provider.setUserRole(UserRole.user);
-                Navigator.pop(ctx);
-              },
-            ),
-            _buildDialogOption(
-              title: lang == 'en' ? 'Admin (Manage Master Doa)' : 'Admin (Kelola Master Doa)',
-              isSelected: provider.userRole == UserRole.admin,
-              onTap: () {
-                provider.setUserRole(UserRole.admin);
-                Navigator.pop(ctx);
-              },
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
   static Widget _buildDialogOption({
     required String title,
     required bool isSelected,
@@ -157,7 +126,7 @@ class SettingsScreen extends StatelessWidget {
     return Scaffold(
       appBar: showAppBar
           ? AppBar(
-              title: Text(AppTranslations.tr('settings', lang)),
+              title: Text(AppTranslations.tr('profile', lang)),
               centerTitle: true,
             )
           : null,
@@ -211,13 +180,18 @@ class SettingsScreen extends StatelessWidget {
                                 authProvider.isLoggedIn
                                     ? authProvider.email
                                     : (lang == 'en'
-                                        ? 'Sync agenda with Google Calendar'
-                                        : 'Sinkronisasikan agenda dengan Google Calendar'),
+                                        ? 'Sign in with a demo account'
+                                        : 'Masuk dengan akun demo'),
                                 style: TextStyle(
                                   fontSize: 12,
                                   color: isDark ? Colors.grey.shade400 : Colors.black54,
                                 ),
                               ),
+                              if (authProvider.isLoggedIn)
+                                Text(
+                                  authProvider.roleLabel,
+                                  style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                                ),
                             ],
                           ),
                         ),
@@ -245,13 +219,13 @@ class SettingsScreen extends StatelessWidget {
                           IconButton(
                             icon: const Icon(Icons.logout, color: Colors.red),
                             tooltip: lang == 'en' ? 'Sign out' : 'Keluar',
-                            onPressed: () => authProvider.signOut(),
+                            onPressed: authProvider.isSyncing ? null : () => authProvider.signOut(),
                           ),
                       ],
                     ),
 
                     // Tombol Sinkronisasi Google Calendar
-                    if (authProvider.isLoggedIn) ...[
+                    if (authProvider.isLoggedIn && !authProvider.isDemo) ...[
                       const Divider(height: 24),
                       SizedBox(
                         width: double.infinity,
@@ -343,14 +317,6 @@ class SettingsScreen extends StatelessWidget {
               value: settingsProvider.isVibrationEnabled,
               activeThumbColor: AppColors.primary,
               onChanged: (val) => settingsProvider.setVibrationEnabled(val),
-            ),
-            _buildSettingsTile(
-              icon: settingsProvider.isAdmin ? Icons.admin_panel_settings : Icons.person_outline,
-              title: lang == 'en' ? 'User Mode: User / Admin' : 'Mode Pengguna: User / Admin',
-              subtitle: settingsProvider.isAdmin
-                  ? (lang == 'en' ? 'Admin (Can add, edit & delete Doa)' : 'Admin (Kelola master doa)')
-                  : (lang == 'en' ? 'User (Search & Favorite Doa)' : 'User (Cari & favoritkan doa)'),
-              onTap: () => _showRoleDialog(context, settingsProvider),
             ),
 
             const Divider(height: 28),

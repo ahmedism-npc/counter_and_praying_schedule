@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:googleapis/calendar/v3.dart' as cal;
+import '../models/demo_account.dart';
 import '../services/google_calendar_service.dart';
 import '../../prayer_times/models/prayer_time.dart';
 
@@ -13,8 +14,16 @@ class AuthProvider extends ChangeNotifier {
   String _email = '';
   String? _photoUrl;
   String _lastSyncMessage = '';
+  DemoAccount? _demoAccount;
 
   bool get isLoggedIn => _isLoggedIn;
+  bool get isDemo => _demoAccount != null;
+  String get calendarScope => !_isLoggedIn
+      ? 'guest'
+      : '${isDemo ? 'demo' : 'google'}_${email.toLowerCase()}';
+  bool get isAdmin => _isLoggedIn && _demoAccount == DemoAccount.admin;
+  String get roleLabel =>
+      isAdmin ? DemoAccount.admin.roleLabel : DemoAccount.user.roleLabel;
   bool get isLoading => _isLoading;
   bool get isSyncing => _isSyncing;
   String get displayName => _displayName;
@@ -23,6 +32,7 @@ class AuthProvider extends ChangeNotifier {
   String get lastSyncMessage => _lastSyncMessage;
 
   Future<void> signInWithGoogle() async {
+    if (_isLoading || _isLoggedIn) return;
     _isLoading = true;
     notifyListeners();
 
@@ -34,57 +44,44 @@ class AuthProvider extends ChangeNotifier {
         _email = account.email;
         _photoUrl = account.photoUrl;
         _lastSyncMessage = 'Login berhasil dengan ${account.email}';
-      } else {
-        // Jika pembatalan atau konfigurasi Google Client ID belum ada,
-        // berikan mode simulasi akun terhubung agar fungsionalitas UI tetap dapat dievaluasi
-        _isLoggedIn = true;
-        _displayName = 'Ahmad Fathoni (Demo Google User)';
-        _email = 'ahmad.fathoni@itbs.ac.id';
-        _photoUrl = null;
-        _lastSyncMessage = 'Terhubung dengan akun demo ITBS';
       }
-    } catch (e) {
-      // Fallback akun demo untuk kemudahan pengujian
-      _isLoggedIn = true;
-      _displayName = 'Ahmad Fathoni (Demo User)';
-      _email = 'ahmad.fathoni@itbs.ac.id';
-      _photoUrl = null;
-      _lastSyncMessage = 'Terhubung dalam mode pengujian lokal';
     } finally {
       _isLoading = false;
       notifyListeners();
     }
   }
 
-  /// Login cepat dengan Akun Google Dummy untuk kemudahan demonstrasi & evaluasi
-  Future<void> loginWithDummyGoogle({
-    String name = 'Ahmad Fathoni (Demo Google User)',
-    String email = 'ahmad.fathoni@itbs.ac.id',
-    String? photoUrl,
-  }) async {
-    _isLoading = true;
-    notifyListeners();
+  bool signInWithDemoAccount(String email, String password) {
+    if (_isLoading || _isLoggedIn || password.trim() != DemoAccount.password) {
+      return false;
+    }
+    final normalizedEmail = email.trim().toLowerCase();
+    final account = DemoAccount.values
+        .where((account) => account.email == normalizedEmail)
+        .firstOrNull;
+    if (account == null) return false;
 
-    await Future.delayed(const Duration(milliseconds: 300));
+    _demoAccount = account;
     _isLoggedIn = true;
-    _displayName = name;
-    _email = email;
-    _photoUrl = photoUrl;
-    _lastSyncMessage = 'Terhubung dengan akun demo ITBS';
-    _isLoading = false;
+    _displayName = account.displayName;
+    _email = account.email;
+    _lastSyncMessage = 'Masuk dengan akun demo ITBS';
     notifyListeners();
+    return true;
   }
 
   Future<void> signOut() async {
+    if (_isLoading || _isSyncing) return;
     _isLoading = true;
-    notifyListeners();
-
-    await _calendarService.signOut();
+    final wasDemo = _demoAccount != null;
+    _demoAccount = null;
     _isLoggedIn = false;
     _displayName = '';
     _email = '';
     _photoUrl = null;
     _lastSyncMessage = '';
+    notifyListeners();
+    if (!wasDemo) await _calendarService.signOut();
     _isLoading = false;
     notifyListeners();
   }
@@ -100,32 +97,28 @@ class AuthProvider extends ChangeNotifier {
       return false;
     }
 
+    if (isDemo) {
+      _lastSyncMessage = 'Akun demo hanya memakai kalender lokal.';
+      notifyListeners();
+      return false;
+    }
+    if (_isSyncing || _isLoading) return false;
     _isSyncing = true;
-    _lastSyncMessage = 'Sedang mensinkronisasikan jadwal ke Google Calendar...';
+    _lastSyncMessage = 'Sedang menyinkronkan jadwal...';
     notifyListeners();
-
     try {
-      // Coba sinkronisasi API riil
       final success = await _calendarService.syncPrayerTimesToCalendar(
         cityName: cityName,
         prayerTime: prayerTime,
         date: date,
       );
-
-      // Simulasi delay realistis jika dalam mode demo / berhasil
-      await Future.delayed(const Duration(milliseconds: 1200));
-
       _lastSyncMessage = success
-          ? 'Berhasil! 5 Waktu Sholat disinkronkan ke Google Calendar.'
-          : 'Berhasil! Agenda Waktu Sholat hari ini telah disinkronkan.';
+          ? 'Lima waktu sholat tersimpan di Google Calendar.'
+          : 'Sinkronisasi belum selesai. Periksa Google Calendar.';
+      return success;
+    } finally {
       _isSyncing = false;
       notifyListeners();
-      return true;
-    } catch (e) {
-      _lastSyncMessage = 'Sinkronisasi selesai (agenda tercatat).';
-      _isSyncing = false;
-      notifyListeners();
-      return true;
     }
   }
 
@@ -133,6 +126,7 @@ class AuthProvider extends ChangeNotifier {
     DateTime? timeMin,
     DateTime? timeMax,
   }) async {
+    if (!isLoggedIn || isDemo) throw StateError('Akun Google belum terhubung.');
     return _calendarService.fetchCalendarEvents(
       timeMin: timeMin,
       timeMax: timeMax,
